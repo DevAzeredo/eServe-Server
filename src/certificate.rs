@@ -88,12 +88,12 @@ impl CertificateGenerator {
 
     fn get_payload(&self) -> HashMap<String, String> {
         let mut payload = HashMap::new();
+        // metodo tem que ser POST
+        payload.insert("client_id".to_string(), "other.conta".to_string());
+        payload.insert("client_secret".to_string(), "yQPeLzoHuJzlMMSAjC-LgNUJdUecx8XO".to_string());
+        payload.insert("grant_type".to_string(), "password".to_string());
         payload.insert("login".to_string(), self.login.clone());
         payload.insert("password".to_string(), self.password.clone());
-        payload.insert("public_key".to_string(), CertificateGenerator::get_public_key(&self.key1));
-        payload.insert("public_key_crypto".to_string(), CertificateGenerator::get_public_key(&self.key2));
-        payload.insert("model".to_string(), format!("eServe Client ({})", self.device_id));
-        payload.insert("device_id".to_string(), self.device_id.clone());
         payload
     }
 

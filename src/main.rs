@@ -238,7 +238,7 @@ async fn main() -> std::io::Result<()> {
 
     let mut cert = certificate::CertificateGenerator::new(
         "02072288681".to_string(),
-        "154233".to_string(),
+        "@154233Andre".to_string(),
         "321456987".to_string(),
         encrypted_code,
     );
