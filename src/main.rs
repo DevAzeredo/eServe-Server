@@ -242,8 +242,7 @@ async fn main() -> std::io::Result<()> {
         "321456987".to_string(),
         encrypted_code,
     );
-    println!("esse aqui é o cert");
-    println!("{:?}",cert);
+    println!("REQUEST CODEE");
     cert.request_code().await;
 
     let stdin = io::stdin();
