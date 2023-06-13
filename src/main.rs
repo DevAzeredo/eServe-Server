@@ -1,8 +1,11 @@
-use std::{sync::{Mutex, Arc}, io::{self, BufRead}};
-use rand::Rng;
-use crate::discover::Discovery;
+use crate::{certificate::CertificateGenerator, discover::Discovery};
 use actix_web::{App, HttpResponse, HttpServer};
+use rand::{distributions::Alphanumeric, Rng};
 use reqwest::header::{HeaderValue, CONTENT_TYPE, REFERER, USER_AGENT};
+use std::{
+    io::{self, BufRead},
+    sync::{Arc, Mutex},
+};
 
 mod certificate;
 mod discover;
@@ -19,7 +22,6 @@ lazy_static::lazy_static! {
     };
     static ref DISC: Arc<Mutex<Discovery>> = Arc::new(Mutex::new(Discovery::new().unwrap()));
 }
-
 
 #[derive(Debug)]
 struct APIError(String);
@@ -225,32 +227,45 @@ async fn bills_summary() -> HttpResponse {
         Err(_) => HttpResponse::InternalServerError().body("Internal Server Error"),
     }
 }
-fn generate_random_string(length: usize) -> String {
+
+fn generate_random_id() -> String {
     let mut rng = rand::thread_rng();
-    let chars: Vec<char> = (0..length).map(|_| rng.gen_range(97..123) as u8 as char).collect();
-    chars.into_iter().collect()
+    let id: String = rng
+        .sample_iter(&Alphanumeric)
+        .take(12)
+        .map(char::from)
+        .collect();
+
+    id
 }
 
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
     DISC.lock().unwrap().init().await;
-    let encrypted_code = Some(generate_random_string(16));
 
     let mut cert = certificate::CertificateGenerator::new(
         "02072288681".to_string(),
         "@154233Andre".to_string(),
-        "321456987".to_string(),
-        encrypted_code,
+        generate_random_id(),
+        "".to_string(),
     );
-    println!("REQUEST CODEE");
-    cert.request_code().await;
+    println!("chave 1: {:?}", cert.key1);
+    println!("chave 2: {:?}", cert.key2);
+    println!("REQUEST CERT");
+      cert.request_code_cert().await;
 
-    let stdin = io::stdin();
-    let mut input = String::new();
+      let mut input = String::new();
 
-    println!("Digite o codigo:");
-    stdin.lock().read_line(&mut input).unwrap();
-    
+      // Lê a entrada do usuário
+      println!("Digite o codigo:");
+      io::stdin().read_line(&mut input).expect("Erro ao ler a entrada");
+  
+      // Remove a quebra de linha final da entrada
+      input = input.trim().to_string();
+    let (cert1, cert2) = cert.exchange_certs(&input).await.unwrap();
+    println!("agora é hora de salvar o ceritifcado");
+    CertificateGenerator::save_cert(&cert1, "cert.p12");
+    CertificateGenerator::save_cert(&cert2, "cert2.p12");
 
     HttpServer::new(|| {
         App::new()

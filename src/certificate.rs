@@ -1,40 +1,43 @@
-use data_encoding::BASE64URL;
+use crate::DISC;
 use openssl::error::ErrorStack as OpenSSLStackError;
 use openssl::pkcs12::Pkcs12;
 use openssl::pkey::{PKey, Private};
 use openssl::rsa::Rsa;
 use openssl::x509::X509;
 use reqwest::header::{
-    HeaderMap, HeaderValue, ACCEPT, ACCEPT_ENCODING, ACCEPT_LANGUAGE,
-    ACCESS_CONTROL_REQUEST_HEADERS, ACCESS_CONTROL_REQUEST_METHOD, CONNECTION, CONTENT_LENGTH,
+    HeaderMap, HeaderValue, ACCEPT, ACCEPT_ENCODING, ACCEPT_LANGUAGE, CONNECTION, CONTENT_LENGTH,
     CONTENT_TYPE, HOST, ORIGIN, REFERER, USER_AGENT,
 };
-use reqwest::{Client, Method, StatusCode};
+use reqwest::{Client, Method};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-
-use crate::discover::Discovery;
-use crate::{DISC, REQUEST_HEADERS};
+use std::fs::File;
+use std::io::Write;
+use std::path::Path;
 #[derive(Debug)]
 pub(crate) struct CertificateGenerator {
-    login: String,
-    password: String,
-    device_id: String,
-    encrypted_code: Option<String>,
-    key1: PKey<Private>,
-    key2: PKey<Private>,
-    url: String,
+   pub login: String,
+   pub password: String,
+   pub device_id: String,
+   pub encrypted_code: String,
+   pub key1: PKey<Private>,
+   pub key2: PKey<Private>,
+   pub url: String,
+   pub client: Client,
+}
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ResCertificate {
+    certificate: String,
+    certificate_crypto: String,
 }
 
 impl CertificateGenerator {
-    pub fn new(
-        login: String,
-        password: String,
-        device_id: String,
-        encrypted_code: Option<String>,
-    ) -> Self {
-        let key1 = Self::generate_key();
-        let key2 = Self::generate_key();
-        let url = &DISC.lock().unwrap().proxy_list_url.login;
+    pub fn new(login: String, password: String, device_id: String, encrypted_code: String) -> Self {
+        let key1: PKey<Private> = Self::generate_key().unwrap();
+        let key2 = Self::generate_key().unwrap();
+        let url = &DISC.lock().unwrap().proxy_list_app_url.gen_certificate;
+        let encrypted_code = encrypted_code;
+        let client = Client::new();
 
         CertificateGenerator {
             login,
@@ -44,67 +47,46 @@ impl CertificateGenerator {
             key1,
             key2,
             url: url.to_string(),
+            client,
         }
     }
-
-    pub async fn request_code(&mut self) -> String {
-        let client = Client::new();
+    pub async fn request_code_cert(&mut self) -> String {
         let payload = self.get_payload();
         println!("paloaad{:?}", payload);
-        /* headerz.insert(
-            "Origin",
-            HeaderValue::from_static("https://conta.nubank.com.br"),
-        );
-        headerz.insert(
-            "Referer",
-            HeaderValue::from_static("https://conta.nubank.com.br"),
-        );*/
+        let mut header = HeaderMap::new();
+        header.insert(USER_AGENT, HeaderValue::from_static("oGarcom"));
+        header.insert(ACCEPT, HeaderValue::from_static("application/json"));
+        header.insert("X-Correlation-Id", HeaderValue::from_static("and-7-0-0"));
 
-        /*ESSE AQUI É O PRIMEIRO, OPTIONS */
-        let mut headers = HeaderMap::new();
-        headers.insert(ACCEPT, HeaderValue::from_static("*/*"));
-        headers.insert(
-            ACCEPT_ENCODING,
-            HeaderValue::from_static("gzip, deflate, br"),
-        );
-        headers.insert(
-            ACCEPT_LANGUAGE,
-            HeaderValue::from_static("pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7"),
-        );
-        headers.insert(
-            ACCESS_CONTROL_REQUEST_HEADERS,
-            HeaderValue::from_static("content-type"),
-        );
-        headers.insert(
-            ACCESS_CONTROL_REQUEST_METHOD,
-            HeaderValue::from_static("POST"),
-        );
-        headers.insert(CONNECTION, HeaderValue::from_static("keep-alive"));
-        headers.insert(
-            HOST,
-            HeaderValue::from_static("prod-global-webapp-proxy.nubank.com.br"),
-        );
-        headers.insert(
-            ORIGIN,
-            HeaderValue::from_static("https://app.nubank.com.br"),
-        );
-        headers.insert(
-            REFERER,
-            HeaderValue::from_static("https://app.nubank.com.br/"),
-        );
-        headers.insert("Sec-Fetch-Dest", HeaderValue::from_static("empty"));
-        headers.insert("Sec-Fetch-Mode", HeaderValue::from_static("cors"));
-        headers.insert("Sec-Fetch-Site", HeaderValue::from_static("same-site"));
-        headers.insert(USER_AGENT, HeaderValue::from_static("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36"));
-
-        let response = client
-            .request(Method::OPTIONS, &self.url)
-            .headers(headers)
+        let respons = self
+            .client
+            .request(Method::POST, &self.url)
+            .headers(header)
+            .json(&payload)
             .send()
             .await
             .unwrap();
-        println!(" OPTINUNUJN: {:?}", response);
-        /*FIM DO PRIMEIOR INICIO DO POST */
+        /*TERMINO DO POST */
+
+        self.encrypted_code = respons
+            .headers()
+            .get("device-authorization encrypted-code")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("")
+            .to_owned();
+
+        let email = respons
+            .headers()
+            .get("sent-to")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("")
+            .to_owned();
+        email
+    }
+
+    pub async fn request_code(&mut self) -> String {
+        let payload = self.get_payload();
+        println!("paloaad{:?}", payload);
         let mut header = HeaderMap::new();
 
         header.insert(
@@ -153,7 +135,8 @@ impl CertificateGenerator {
             HeaderValue::from_static("\"Windows\""),
         );
 
-        let respons = client
+        let respons = self
+            .client
             .request(Method::POST, &self.url)
             .headers(header)
             .json(&payload)
@@ -163,15 +146,14 @@ impl CertificateGenerator {
         /*TERMINO DO POST */
 
         println!(" FOIIII");
-       // let headers = respons.headers();
-       // println!(" headeeeee: {:?}", headers);
-        
+        // let headers = respons.headers();
+        // println!(" headeeeee: {:?}", headers);
+
         let asd = respons.text().await.unwrap();
 
-     
         println!(" AGORA É O RETORNOOO: {:?}", asd);
 
-       /* let parsed = self
+        /* let parsed = self
             .parse_authenticate_headers(headers.get("WWW-Authenticate").unwrap().to_str().unwrap());
 
         self.encrypted_code = Some(
@@ -189,82 +171,110 @@ impl CertificateGenerator {
         "sent-to".to_string()
     }
 
-    async fn exchange_certs(&self, code: &str) -> Result<(Pkcs12, Pkcs12), String> {
-        if self.encrypted_code.is_none() {
-            return Err(
-                "No encrypted code found. Did you call `request_code` before exchanging certs?"
-                    .to_string(),
-            );
+    pub async fn exchange_certs(&self, code: &str) -> Result<(Pkcs12, Pkcs12), String>  {
+        if self.encrypted_code.is_empty() {
+            return Err("No encrypted code found. Did you call `request_code` before exchanging certs?"
+                .to_string());
         }
 
         let mut payload = self.get_payload();
         payload.insert("code".to_owned(), code.to_string());
-        payload.insert(
-            "encrypted-code".to_owned(),
-            self.encrypted_code.clone().unwrap(),
-        );
-
-        let client = Client::new();
-        let response = client.post(&self.url).json(&payload).send().await.unwrap();
-
-        if response.status() != StatusCode::OK {
-            return Err("deu erro".to_string());
-        }
-
-        let data: serde_json::Value = response.json().await.unwrap();
-        let cert1 = self
-            .parse_cert(data["certificate"].as_str().unwrap())
+        payload.insert("encrypted-code".to_owned(), self.encrypted_code.clone());
+        let mut header = HeaderMap::new();
+        header.insert(USER_AGENT, HeaderValue::from_static("oGarcom"));
+        header.insert(ACCEPT, HeaderValue::from_static("application/json"));
+        header.insert("X-Correlation-Id", HeaderValue::from_static("and-7-0-0"));
+        let response = self
+            .client
+            .post(&self.url)
+            .headers(header)
+            .json(&payload)
+            .send()
+            .await
             .unwrap();
-        let cert2 = self
-            .parse_cert(data["certificate_crypto"].as_str().unwrap())
-            .unwrap();
+        
+        let data: ResCertificate = response.json().await.unwrap();
+        println!("dataaa {:?}", data);
+        let cert1 = self.parse_cert(&data.certificate).unwrap();
+        let cert2 = self.parse_cert(&data.certificate_crypto).unwrap();
 
         let pkcs12_1 = self.gen_cert(&self.key1, &cert1).unwrap();
         let pkcs12_2 = self.gen_cert(&self.key2, &cert2).unwrap();
+        CertificateGenerator::save_cert(&pkcs12_1, "cert1.p12");
+        CertificateGenerator::save_cert(&pkcs12_2, "cert2.p12");
+         Ok((pkcs12_1, pkcs12_2))
+    
+    }
 
-        Ok((pkcs12_1, pkcs12_2))
+    pub fn save_cert(
+        cert: &openssl::pkcs12::Pkcs12Ref,
+        name: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let path = Path::new(name);
+        println!("caminho: {:?}", path);
+        let mut cert_file = File::create(&path)?;
+        let der = cert.to_der()?;
+        cert_file.write_all(&der)?;
+
+        Ok(())
     }
 
     fn get_payload(&self) -> HashMap<String, String> {
         let mut payload = HashMap::new();
-        // metodo tem que ser POST
-        payload.insert("client_id".to_string(), "other.conta".to_string());
-        payload.insert(
-            "client_secret".to_string(),
-            "yQPeLzoHuJzlMMSAjC-LgNUJdUecx8XO".to_string(),
-        );
-        payload.insert("grant_type".to_string(), "password".to_string());
         payload.insert("login".to_string(), self.login.clone());
         payload.insert("password".to_string(), self.password.clone());
+        payload.insert(
+            "public_key".to_string(),
+            Self::get_public_key(&self.key1).unwrap(),
+        );
+        payload.insert(
+            "public_key_crypto".to_string(),
+            Self::get_public_key(&self.key2).unwrap(),
+        );
+        payload.insert(
+            "model".to_string(),
+            format!("oGarcom ({})", self.device_id.to_string()),
+        );
+        payload.insert("device_id".to_string(), self.device_id.to_string());
         payload
     }
 
     fn parse_cert(&self, content: &str) -> Result<X509, OpenSSLStackError> {
+        println!("chegou aqui");
         let cert = X509::from_pem(content.as_bytes())?;
+        println!("aqui tbm");
         Ok(cert)
     }
 
     fn gen_cert(&self, key: &PKey<Private>, cert: &X509) -> Result<Pkcs12, OpenSSLStackError> {
+
         let mut builder = Pkcs12::builder();
         builder.name("password");
+
         builder.pkey(key);
+
         builder.cert(cert);
-        let p12 = builder.build2("NubankCertified")?;
+
+        let p12 = builder.build2("oGarcomCertificate")?;
+
         Ok(p12)
     }
 
-    fn generate_key() -> PKey<Private> {
-        let rsa = Rsa::generate(2048).unwrap();
-        let pkey = PKey::from_rsa(rsa).unwrap();
-        pkey
+    fn generate_key() -> Result<PKey<Private>, Box<dyn std::error::Error>> {
+        let rsa = Rsa::generate(2048)?;
+        let private_key = PKey::from_rsa(rsa)?;
+
+        Ok(private_key)
+    }
+    fn get_public_key(private_key: &PKey<Private>) -> Result<String, Box<dyn std::error::Error>> {
+        let rsa = private_key.rsa()?;
+        let public_key = PKey::from_rsa(rsa)?;
+        let public_key_pem = public_key.public_key_to_pem()?;
+        let public_key_str = String::from_utf8(public_key_pem)?;
+
+        Ok(public_key_str)
     }
 
-    fn get_public_key(key: &PKey<openssl::pkey::Private>) -> String {
-        let pem_bytes = key.public_key_to_pem().unwrap();
-        let base64_str = BASE64URL.encode(&pem_bytes);
-
-        base64_str
-    }
     fn parse_authenticate_headers(&self, header_content: &str) -> HashMap<String, String> {
         let chunks = header_content.split(',');
         let mut parsed = HashMap::new();
