@@ -1,4 +1,5 @@
 use crate::DISC;
+use regex::Regex;
 use openssl::error::ErrorStack as OpenSSLStackError;
 use openssl::pkcs12::Pkcs12;
 use openssl::pkey::{PKey, Private};
@@ -16,14 +17,14 @@ use std::io::Write;
 use std::path::Path;
 #[derive(Debug)]
 pub(crate) struct CertificateGenerator {
-   pub login: String,
-   pub password: String,
-   pub device_id: String,
-   pub encrypted_code: String,
-   pub key1: PKey<Private>,
-   pub key2: PKey<Private>,
-   pub url: String,
-   pub client: Client,
+    pub login: String,
+    pub password: String,
+    pub device_id: String,
+    pub encrypted_code: String,
+    pub key1: PKey<Private>,
+    pub key2: PKey<Private>,
+    pub url: String,
+    pub client: Client,
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ResCertificate {
@@ -50,6 +51,14 @@ impl CertificateGenerator {
             client,
         }
     }
+
+    fn extract_device_authorization_code(header: &str) -> Option<String> {
+        let re = Regex::new(r#"device-authorization encrypted-code="([^"]+)""#).unwrap();
+        if let Some(capture) = re.captures(header) {
+            return Some(capture[1].to_string());
+        }
+        None
+    }
     pub async fn request_code_cert(&mut self) -> String {
         let payload = self.get_payload();
         println!("paloaad{:?}", payload);
@@ -67,13 +76,15 @@ impl CertificateGenerator {
             .await
             .unwrap();
         /*TERMINO DO POST */
-
-        self.encrypted_code = respons
-            .headers()
-            .get("device-authorization encrypted-code")
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or("")
-            .to_owned();
+        self.encrypted_code = Self::extract_device_authorization_code(
+            respons
+                .headers()
+                .get("www-authenticate")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+        )
+        .unwrap();
 
         let email = respons
             .headers()
@@ -171,10 +182,12 @@ impl CertificateGenerator {
         "sent-to".to_string()
     }
 
-    pub async fn exchange_certs(&self, code: &str) -> Result<(Pkcs12, Pkcs12), String>  {
+    pub async fn exchange_certs(&self, code: &str) -> Result<(Pkcs12, Pkcs12), String> {
         if self.encrypted_code.is_empty() {
-            return Err("No encrypted code found. Did you call `request_code` before exchanging certs?"
-                .to_string());
+            return Err(
+                "No encrypted code found. Did you call `request_code` before exchanging certs?"
+                    .to_string(),
+            );
         }
 
         let mut payload = self.get_payload();
@@ -192,7 +205,7 @@ impl CertificateGenerator {
             .send()
             .await
             .unwrap();
-        
+
         let data: ResCertificate = response.json().await.unwrap();
         println!("dataaa {:?}", data);
         let cert1 = self.parse_cert(&data.certificate).unwrap();
@@ -200,10 +213,7 @@ impl CertificateGenerator {
 
         let pkcs12_1 = self.gen_cert(&self.key1, &cert1).unwrap();
         let pkcs12_2 = self.gen_cert(&self.key2, &cert2).unwrap();
-        CertificateGenerator::save_cert(&pkcs12_1, "cert1.p12");
-        CertificateGenerator::save_cert(&pkcs12_2, "cert2.p12");
-         Ok((pkcs12_1, pkcs12_2))
-    
+        Ok((pkcs12_1, pkcs12_2))
     }
 
     pub fn save_cert(
@@ -247,7 +257,6 @@ impl CertificateGenerator {
     }
 
     fn gen_cert(&self, key: &PKey<Private>, cert: &X509) -> Result<Pkcs12, OpenSSLStackError> {
-
         let mut builder = Pkcs12::builder();
         builder.name("password");
 

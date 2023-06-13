@@ -249,19 +249,21 @@ async fn main() -> std::io::Result<()> {
         generate_random_id(),
         "".to_string(),
     );
-    println!("chave 1: {:?}", cert.key1);
-    println!("chave 2: {:?}", cert.key2);
+    println!("chave 1: {:?}", cert.key1.raw_private_key());
+    println!("chave 2: {:?}", cert.key2.raw_private_key());
     println!("REQUEST CERT");
-      cert.request_code_cert().await;
+    println!("Enviado para o email:{:?}", cert.request_code_cert().await);
+    println!("PÓS Codigo do encripted code: {:?}", cert.encrypted_code);
+    let mut input = String::new();
 
-      let mut input = String::new();
+    // Lê a entrada do usuário
+    println!("Digite o codigo:");
+    io::stdin()
+        .read_line(&mut input)
+        .expect("Erro ao ler a entrada");
 
-      // Lê a entrada do usuário
-      println!("Digite o codigo:");
-      io::stdin().read_line(&mut input).expect("Erro ao ler a entrada");
-  
-      // Remove a quebra de linha final da entrada
-      input = input.trim().to_string();
+    // Remove a quebra de linha final da entrada
+    input = input.trim().to_string();
     let (cert1, cert2) = cert.exchange_certs(&input).await.unwrap();
     println!("agora é hora de salvar o ceritifcado");
     CertificateGenerator::save_cert(&cert1, "cert.p12");

@@ -421,6 +421,7 @@ dependencies = [
  "openssl",
  "openssl-sys",
  "rand",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",
