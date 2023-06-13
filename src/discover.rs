@@ -1,6 +1,5 @@
 use reqwest::{Client, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 
 const DISCOVERY_URL: &str = "https://prod-s0-webapp-proxy.nubank.com.br/api/discovery";
 const DISCOVERY_APP_URL: &str = "https://prod-s0-webapp-proxy.nubank.com.br/api/app/discovery";
@@ -8,7 +7,7 @@ const DISCOVERY_APP_URL: &str = "https://prod-s0-webapp-proxy.nubank.com.br/api/
 #[derive(Debug, Serialize, Deserialize)]
 pub struct DiscoveryResponse {
     pub proxy_list_url: Links,
-    pub proxy_list_app_url: LinkAPP,
+    pub proxy_list_app_url: LinksAPP,
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Links {
@@ -38,7 +37,7 @@ pub struct Links {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-pub struct LinkAPP {
+pub struct LinksAPP {
     pub unlogged_challenge_platform: String,
     pub scopes: String,
     pub creation: String,
@@ -80,15 +79,15 @@ pub struct LinkAPP {
     pub approved_products: String,
     pub admin_revoke_all: String,
 }
-
+#[derive(Debug)]
 pub struct Discovery {
     client: Client,
     pub proxy_list_url: Links,
-    pub proxy_list_app_url: LinkAPP,
+    pub proxy_list_app_url: LinksAPP,
 }
 
 impl Discovery {
-    pub fn new() -> Result<Self> {
+    pub fn new() -> Self {
         let client = reqwest::Client::new();
         let proxy_list_url: Links = Links {
             application_status_by_prospect_id: "".to_string(),
@@ -115,7 +114,7 @@ impl Discovery {
             request_password_reset: "".to_string(),
             reset_password: "".to_string(),
         };
-        let proxy_list_app_url = LinkAPP {
+        let proxy_list_app_url = LinksAPP {
             account_recovery: "".to_string(),
             account_recovery_v2: "".to_string(),
             admin_revoke_all: "".to_string(),
@@ -157,19 +156,15 @@ impl Discovery {
             user_update_credential: "".to_string(),
             userinfo: "".to_string(),
         };
-        Ok(Self {
+        Self {
             client,
             proxy_list_url,
             proxy_list_app_url,
-        })
+        }
     }
     pub async fn init(&mut self) {
         self.proxy_list_url = Self::get_proxy_urls(&self.client).await.unwrap();
         self.proxy_list_app_url = Self::get_app_proxy_urls(&self.client).await.unwrap();
-    }
-
-    fn get_url_from_list<'a>(&self, name: &str, target: &'a HashMap<String, String>) -> String {
-        target.get(name).unwrap().to_owned()
     }
 
     pub async fn get_proxy_urls(client: &reqwest::Client) -> Result<Links> {
@@ -178,10 +173,11 @@ impl Discovery {
         let res: Links = serde_json::from_str(&body).unwrap();
         Ok(res)
     }
-    pub async fn get_app_proxy_urls(client: &reqwest::Client) -> Result<LinkAPP> {
+    pub async fn get_app_proxy_urls(client: &reqwest::Client) -> Result<LinksAPP> {
         let response = client.get(DISCOVERY_APP_URL).send().await?;
         let body = response.text().await?;
-        let res: LinkAPP = serde_json::from_str(&body).unwrap();
+        let res: LinksAPP = serde_json::from_str(&body).unwrap();
         Ok(res)
     }
+    
 }

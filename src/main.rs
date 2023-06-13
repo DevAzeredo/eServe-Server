@@ -1,26 +1,29 @@
-use crate::{certificate::CertificateGenerator, discover::Discovery};
-use actix_web::{App, HttpResponse, HttpServer};
-use rand::{distributions::Alphanumeric, Rng};
-use reqwest::header::{HeaderValue, CONTENT_TYPE, REFERER, USER_AGENT};
-use std::{
-    io::{self, BufRead},
-    sync::{Arc, Mutex},
+use crate::{
+    certificate::{Certificate, salvar_db},
+    discover::Discovery,
 };
-
+use actix_web::{web, App, HttpResponse, HttpServer, Responder};
+use once_cell::sync::OnceCell;
+use rand::{distributions::Alphanumeric, Rng};
+use reqwest::header::{HeaderValue, ACCEPT, CONTENT_TYPE, USER_AGENT};
+use serde::{Deserialize, Serialize};
+use surrealdb::{engine::any::Any, Surreal};
 mod certificate;
 mod discover;
 
-const DISCOVERY_URI: &str = "https://prod-s0-webapp-proxy.nubank.com.br/api/discovery";
-
+static DISC: OnceCell<Discovery> = OnceCell::new();
 lazy_static::lazy_static! {
-    static ref REQUEST_HEADERS: reqwest::header::HeaderMap = {
-        let mut headers = reqwest::header::HeaderMap::new();
-        headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-        headers.insert(USER_AGENT, HeaderValue::from_static("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/58.0.3029.110 Safari/537.36"));
-        headers.insert(REFERER, HeaderValue::from_static("https://conta.nubank.com.br"));
-        headers
-    };
-    static ref DISC: Arc<Mutex<Discovery>> = Arc::new(Mutex::new(Discovery::new().unwrap()));
+    static ref REQUEST_HEADERS:reqwest::header::HeaderMap = create_headers();
+}
+static DB: Surreal<Any> = Surreal::init();
+
+fn create_headers() -> reqwest::header::HeaderMap {
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
+    headers.insert(USER_AGENT, HeaderValue::from_static("oGarcom"));
+    headers.insert("X-Correlation-Id", HeaderValue::from_static("and-7-0-0"));
+    headers
 }
 
 #[derive(Debug)]
@@ -239,47 +242,59 @@ fn generate_random_id() -> String {
     id
 }
 
-#[actix_web::main]
-async fn main() -> std::io::Result<()> {
-    DISC.lock().unwrap().init().await;
-
-    let mut cert = certificate::CertificateGenerator::new(
-        "02072288681".to_string(),
-        "@154233Andre".to_string(),
+#[derive(Debug, Deserialize)]
+struct CertificateRequest {
+    login: String,
+    password: String,
+}
+#[derive(Debug, Serialize)]
+struct CertificateResponse {
+    email: String,
+}
+#[actix_web::post("/create_certificate")]
+async fn create_certificate(request: web::Json<CertificateRequest>) -> impl Responder {
+    let mut cert = certificate::Certificate::new(
+        request.login.clone(),
+        request.password.clone(),
         generate_random_id(),
         "".to_string(),
     );
-    println!("chave 1: {:?}", cert.key1.raw_private_key());
-    println!("chave 2: {:?}", cert.key2.raw_private_key());
-    println!("REQUEST CERT");
-    println!("Enviado para o email:{:?}", cert.request_code_cert().await);
-    println!("PÓS Codigo do encripted code: {:?}", cert.encrypted_code);
-    let mut input = String::new();
+    let email = cert.request_code_cert().await;
+    certificate::salvar_db(cert).await;
+    let response = CertificateResponse { email };
+    HttpResponse::Ok().json(response)
+}
 
-    // Lê a entrada do usuário
-    println!("Digite o codigo:");
-    io::stdin()
-        .read_line(&mut input)
-        .expect("Erro ao ler a entrada");
+#[derive(Debug, Deserialize)]
+struct CodeCertificateRequest {
+    login: String,
+    code: String,
+}
+#[actix_web::post("/save_certificate")]
+async fn save_certificate(request: web::Json<CodeCertificateRequest>) -> impl Responder {
+    let code = request.code.clone();
 
-    // Remove a quebra de linha final da entrada
-    input = input.trim().to_string();
-    let (cert1, cert2) = cert.exchange_certs(&input).await.unwrap();
-    println!("agora é hora de salvar o ceritifcado");
-    CertificateGenerator::save_cert(&cert1, "cert.p12");
-    CertificateGenerator::save_cert(&cert2, "cert2.p12");
+    // Lógica para salvar o certificado com o código fornecido
+    // carregar cert by surrealdb
+    let mut cert = certificate::get_certificate_by_login_db(request.login.clone()).await;
+    let (cert1, cert2) = cert.exchange_certs(&code).await.unwrap();
+    Certificate::save_cert(&cert1, "cert.p12");
+    Certificate::save_cert(&cert2, "cert2.p12");
+    HttpResponse::Ok().body("Certificado salvo com sucesso")
+}
+
+#[actix_web::main]
+async fn main() -> std::io::Result<()> {
+    let mut disc = Discovery::new();
+    disc.init().await;
+    DISC.set(disc).unwrap();
+    DB.connect("file://db.db").await.unwrap();
+    DB.use_ns("namespace").use_db("database").await.unwrap();
 
     HttpServer::new(|| {
         App::new()
-            .service(login)
-            .service(customer)
-            .service(account)
-            .service(events_page)
-            .service(logout)
-            .service(userinfo)
-            .service(change_password)
-            .service(events)
-            .service(bills_summary)
+            .service(create_certificate)
+            .service(save_certificate)
     })
     .bind("127.0.0.1:8080")?
     .run()
