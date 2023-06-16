@@ -1,15 +1,19 @@
-use crate::{
-    certificate::{Certificate, salvar_db},
-    discover::Discovery,
-};
+mod cert {
+    pub mod certificate;
+}
+use crate::cert::certificate::Certificate;
+use crate::discover::Discovery;
+use crate::nubank::Nubank;
 use actix_web::{web, App, HttpResponse, HttpServer, Responder};
 use once_cell::sync::OnceCell;
 use rand::{distributions::Alphanumeric, Rng};
 use reqwest::header::{HeaderValue, ACCEPT, CONTENT_TYPE, USER_AGENT};
 use serde::{Deserialize, Serialize};
 use surrealdb::{engine::any::Any, Surreal};
-mod certificate;
 mod discover;
+mod nubank;
+mod nubank_dao;
+mod payload;
 
 static DISC: OnceCell<Discovery> = OnceCell::new();
 lazy_static::lazy_static! {
@@ -126,6 +130,16 @@ async fn events_page() -> HttpResponse {
         Err(_) => HttpResponse::InternalServerError().body("Internal Server Error"),
     }
 }
+fn generate_random_id() -> String {
+    let rng = rand::thread_rng();
+    let id: String = rng
+        .sample_iter(&Alphanumeric)
+        .take(12)
+        .map(char::from)
+        .collect();
+
+    id
+}
 
 #[actix_web::get("/logout")]
 async fn logout() -> HttpResponse {
@@ -231,17 +245,6 @@ async fn bills_summary() -> HttpResponse {
     }
 }
 
-fn generate_random_id() -> String {
-    let mut rng = rand::thread_rng();
-    let id: String = rng
-        .sample_iter(&Alphanumeric)
-        .take(12)
-        .map(char::from)
-        .collect();
-
-    id
-}
-
 #[derive(Debug, Deserialize)]
 struct CertificateRequest {
     login: String,
@@ -253,14 +256,19 @@ struct CertificateResponse {
 }
 #[actix_web::post("/create_certificate")]
 async fn create_certificate(request: web::Json<CertificateRequest>) -> impl Responder {
-    let mut cert = certificate::Certificate::new(
+    // USAR URL GEN_CERTIFICATE
+
+    let mut nu = Nubank::new(
         request.login.clone(),
         request.password.clone(),
         generate_random_id(),
-        "".to_string(),
+        Certificate::new(),
     );
-    let email = cert.request_code_cert().await;
-    certificate::salvar_db(cert).await;
+    let email = nu
+        .certificate
+        .request_code_email(nu.login.clone(), nu.password.clone(), nu.device_id.clone())
+        .await;
+    nubank_dao::salvar(nu).await;
     let response = CertificateResponse { email };
     HttpResponse::Ok().json(response)
 }
@@ -272,15 +280,19 @@ struct CodeCertificateRequest {
 }
 #[actix_web::post("/save_certificate")]
 async fn save_certificate(request: web::Json<CodeCertificateRequest>) -> impl Responder {
+    // USAR URL GEN_CERTIFICATE
     let code = request.code.clone();
-
-    // Lógica para salvar o certificado com o código fornecido
-    // carregar cert by surrealdb
-    let mut cert = certificate::get_certificate_by_login_db(request.login.clone()).await;
-    let (cert1, cert2) = cert.exchange_certs(&code).await.unwrap();
-    Certificate::save_cert(&cert1, "cert.p12");
-    Certificate::save_cert(&cert2, "cert2.p12");
-    HttpResponse::Ok().body("Certificado salvo com sucesso")
+    let mut nu = nubank_dao::get_by_login(request.login.clone()).await;
+    nu.certificate
+        .exchange_certs(
+            &code,
+            nu.login.clone(),
+            nu.password.clone(),
+            nu.device_id.clone(),
+        )
+        .await;
+    nubank_dao::update(nu).await;
+    HttpResponse::Ok().body(r#"{"status":"OK"}"#)
 }
 
 #[actix_web::main]
@@ -290,6 +302,10 @@ async fn main() -> std::io::Result<()> {
     DISC.set(disc).unwrap();
     DB.connect("file://db.db").await.unwrap();
     DB.use_ns("namespace").use_db("database").await.unwrap();
+    let mut nu = nubank_dao::get_by_login("02072288681".to_string()).await;
+    
+    nu.authenticate_with_certificate().await;
+    //println!("{:?}", nu);
 
     HttpServer::new(|| {
         App::new()
