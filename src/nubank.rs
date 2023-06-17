@@ -160,7 +160,7 @@ struct Dictionary {
     keys: Vec<Key>,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize)] 
 struct Key {
     formattedValue: String,
     kind: String,
