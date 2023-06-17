@@ -1,5 +1,5 @@
 use crate::{nubank::Nubank, DB};
-pub async fn salvar(nu: Nubank) {
+pub async fn create(nu: Nubank) {
     let _created: Nubank = DB
         .create(("nubank", nu.login.clone()))
         .content(nu)

@@ -71,15 +71,15 @@ impl Certificate {
         device_id: String,
     ) -> String {
         let payload = payload::get_create_cert(login, password, device_id, self);
+        let url = DISC
+            .get()
+            .and_then(|disc_mutex| {
+                let disc = disc_mutex.lock().unwrap();
+                Some(disc.proxy_list_app_url.gen_certificate.clone())
+            })
+            .unwrap_or_default();
         let respons = Client::new()
-            .request(
-                Method::POST,
-                DISC.get()
-                    .unwrap()
-                    .proxy_list_app_url
-                    .gen_certificate
-                    .clone(),
-            )
+            .request(Method::POST, url)
             .headers(REQUEST_HEADERS.clone())
             .json(&payload)
             .send()
@@ -126,14 +126,17 @@ impl Certificate {
         header.insert(USER_AGENT, HeaderValue::from_static("oGarcom"));
         header.insert(ACCEPT, HeaderValue::from_static("application/json"));
         header.insert("X-Correlation-Id", HeaderValue::from_static("and-7-0-0"));
+
+        let url = DISC
+            .get()
+            .and_then(|disc_mutex| {
+                let disc = disc_mutex.lock().unwrap();
+                Some(disc.proxy_list_app_url.gen_certificate.clone())
+            })
+            .unwrap_or_default();
+
         let response = Client::new()
-            .post(
-                DISC.get()
-                    .unwrap()
-                    .proxy_list_app_url
-                    .gen_certificate
-                    .clone(),
-            )
+            .post(url)
             .headers(header)
             .json(&payload)
             .send()

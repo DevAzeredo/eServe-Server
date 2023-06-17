@@ -1,15 +1,11 @@
 use reqwest::{Client, Result};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 const DISCOVERY_URL: &str = "https://prod-s0-webapp-proxy.nubank.com.br/api/discovery";
 const DISCOVERY_APP_URL: &str = "https://prod-s0-webapp-proxy.nubank.com.br/api/app/discovery";
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct DiscoveryResponse {
-    pub proxy_list_url: Links,
-    pub proxy_list_app_url: LinksAPP,
-}
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Links {
     pub company_social_invite_by_slug: String,
     pub register_prospect_savings_web: String,
@@ -36,7 +32,7 @@ pub struct Links {
     pub msat: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct LinksAPP {
     pub unlogged_challenge_platform: String,
     pub scopes: String,
@@ -79,11 +75,12 @@ pub struct LinksAPP {
     pub approved_products: String,
     pub admin_revoke_all: String,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Discovery {
     client: Client,
     pub proxy_list_url: Links,
     pub proxy_list_app_url: LinksAPP,
+    pub ghost_flame_url: String,
 }
 
 impl Discovery {
@@ -156,10 +153,12 @@ impl Discovery {
             user_update_credential: "".to_string(),
             userinfo: "".to_string(),
         };
+        let ghost_flame_url = "".to_string();
         Self {
             client,
             proxy_list_url,
             proxy_list_app_url,
+            ghost_flame_url,
         }
     }
     pub async fn init(&mut self) {
@@ -179,5 +178,4 @@ impl Discovery {
         let res: LinksAPP = serde_json::from_str(&body).unwrap();
         Ok(res)
     }
-    
 }
