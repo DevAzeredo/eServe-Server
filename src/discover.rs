@@ -1,9 +1,8 @@
 use reqwest::{Client, Result};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
-const DISCOVERY_URL: &str = "https://prod-s0-webapp-proxy.nubank.com.br/api/discovery";
-const DISCOVERY_APP_URL: &str = "https://prod-s0-webapp-proxy.nubank.com.br/api/app/discovery";
+const DISCOVERY_URL: &str = "https://prod-global-webapp-proxy.nubank.com.br/api/discovery";
+const DISCOVERY_APP_URL: &str = "https://prod-global-webapp-proxy.nubank.com.br/api/app/discovery";
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Links {

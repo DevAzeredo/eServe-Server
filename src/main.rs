@@ -1,9 +1,11 @@
 mod cert {
     pub mod certificate;
+    pub(crate) mod certificate_dao;
 }
 use std::sync::Mutex;
-
-use crate::cert::certificate::Certificate;
+use qrcode::QrCode;
+use image::Luma;
+use crate::cert::{certificate::Certificate, certificate_dao};
 use crate::discover::Discovery;
 use crate::nubank::Nubank;
 use actix_web::{web, App, HttpResponse, HttpServer, Responder};
@@ -16,6 +18,8 @@ mod discover;
 mod nubank;
 mod nubank_dao;
 mod payload;
+mod payment;
+mod payment_dao;
 mod queries;
 
 static DISC: OnceCell<Mutex<Discovery>> = OnceCell::new();
@@ -54,18 +58,22 @@ struct CertificateRequest {
 struct CertificateResponse {
     email: String,
 }
-#[actix_web::post("/create_certificate")]
+#[actix_web::post("/create_nubank_certificate")]
 async fn create_certificate(request: web::Json<CertificateRequest>) -> impl Responder {
-    let mut nu = Nubank::new(
+    let mut certificate = Certificate::new();
+    let nu = Nubank::new(
         request.login.clone(),
         request.password.clone(),
         generate_random_id(),
-        Certificate::new(),
     );
-    let email = nu
-        .certificate
-        .request_code_email(nu.login.clone(), nu.password.clone(), nu.device_id.clone())
+    let email = certificate
+        .request_code_email(
+            request.login.clone(),
+            request.password.clone(),
+            nu.device_id.clone(),
+        )
         .await;
+    certificate_dao::create(certificate, request.login.clone()).await;
     nubank_dao::create(nu).await;
     let response = CertificateResponse { email };
     HttpResponse::Ok().json(response)
@@ -76,11 +84,13 @@ struct CodeCertificateRequest {
     login: String,
     code: String,
 }
-#[actix_web::post("/save_certificate")]
+#[actix_web::post("/save_nubank_certificate")]
 async fn save_certificate(request: web::Json<CodeCertificateRequest>) -> impl Responder {
+    let mut certificate = certificate_dao::get_by_login(request.login.clone()).await;
+    let nu = nubank_dao::get_by_login(request.login.clone()).await;
     let code = request.code.clone();
-    let mut nu = nubank_dao::get_by_login(request.login.clone()).await;
-    nu.certificate
+
+    certificate
         .exchange_certs(
             &code,
             nu.login.clone(),
@@ -88,8 +98,9 @@ async fn save_certificate(request: web::Json<CodeCertificateRequest>) -> impl Re
             nu.device_id.clone(),
         )
         .await;
+    certificate_dao::update(certificate, nu.login.clone()).await;
     nubank_dao::update(nu).await;
-    HttpResponse::Ok().body(r#"{"status":"OK"}"#)
+    HttpResponse::Ok()
 }
 
 #[actix_web::main]
@@ -100,8 +111,10 @@ async fn main() -> std::io::Result<()> {
     DB.connect("file://db.db").await.unwrap();
     DB.use_ns("namespace").use_db("database").await.unwrap();
     let mut nu = nubank_dao::get_by_login("02072288681".to_string()).await;
-    nu.authenticate_with_certificate().await;
     nu.get_pix_keys().await;
+    nu.create_pix_qr_code().await;
+    
+    //nubank_dao::update(nu).await;
 
     HttpServer::new(|| {
         App::new()
