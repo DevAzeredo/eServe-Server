@@ -8,6 +8,7 @@ use regex::Regex;
 use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, USER_AGENT};
 use reqwest::{Client, Method};
 use serde::{Deserialize, Serialize};
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Certificate {
     pub encrypted_code: String,
@@ -199,6 +200,11 @@ impl Certificate {
             return Some(capture[1].to_string());
         }
         None
+    }
+}
+impl Default for Certificate {
+    fn default() -> Self {
+        Certificate::new()
     }
 }
 

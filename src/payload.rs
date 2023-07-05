@@ -1,4 +1,3 @@
-use serde_json::json;
 use std::collections::HashMap;
 
 use crate::cert::certificate::Certificate;
@@ -40,4 +39,3 @@ pub fn get_create_cert(
     payload.insert("device_id".to_string(), device_id.to_string());
     payload
 }
-

@@ -27,47 +27,8 @@ pub fn get_pix_keys() -> Value {
     ret
 }
 
-pub fn create_pix_qr_code_request(
-    amount: String,
-    pix_alias: String,
-    savings_account_id: String,
-    transaction_id: String,
-) -> Value {
-    let query = format!(
-        "mutation createPaymentRequest($createPaymentRequestInput: CreatePaymentRequestInput) {{
-            createPaymentRequest(input: $createPaymentRequestInput) {{
-              paymentRequest {{
-                id
-                amount
-                message
-                url
-                transactionId
-                pixAlias
-                brcode
-              }}
-            }}
-          }}",
-    );
-
-    let variables = json!({
-        "createPaymentRequestInput": {
-            "amount": amount,
-            "pixAlias": pix_alias,
-            "savingsAccountId": savings_account_id,
-            "transactionId": transaction_id,
-        }
-    });
-
-    let payload = json!({
-        "query": query,
-        "variables": variables,
-    });
-
-    println!("{:?}", payload);
-    payload
-}
-pub fn get_create_pix_qr_c(
-    valor: String,
+pub fn get_create_pix_qr_code(
+    amount: f32,
     pix: String,
     account_id: String,
     transaction_id: String,
@@ -90,9 +51,9 @@ pub fn get_create_pix_qr_c(
 
     let variables = json!({
         "createPaymentRequestInput": {
-            "amount": valor,
-            "pixAlias":remove_quotes( &pix),
-            "savingsAccountId":remove_quotes(&account_id) ,
+            "amount": amount,
+            "pixAlias": pix,
+            "savingsAccountId":account_id,
             "transactionId": transaction_id
         }
     });
@@ -104,7 +65,4 @@ pub fn get_create_pix_qr_c(
         serde_json::to_value(variables).unwrap(),
     );
     payload
-}
-fn remove_quotes(s: &str) -> String {
-    s.trim_matches('"').to_string()
 }
