@@ -1,3 +1,5 @@
+use std::error::Error;
+
 use crate::{payload, DISC, REQUEST_HEADERS};
 use openssl::error::ErrorStack as OpenSSLStackError;
 use openssl::pkcs12::Pkcs12;
@@ -70,7 +72,7 @@ impl Certificate {
         login: String,
         password: String,
         device_id: String,
-    ) -> String {
+    ) -> Result<String, Box<dyn Error>> {
         let payload = payload::get_create_cert(login, password, device_id, self);
         let url = DISC
             .get()
@@ -79,34 +81,42 @@ impl Certificate {
                 Some(disc.proxy_list_app_url.gen_certificate.clone())
             })
             .unwrap_or_default();
-        let respons = Client::new()
+
+        let response = match Client::new()
             .request(Method::POST, url)
             .headers(REQUEST_HEADERS.clone())
             .json(&payload)
             .send()
             .await
-            .unwrap();
+        {
+            Ok(res) => res,
+            Err(err) => {
+                eprintln!("Failed to send request POST error: {err}");
+                return Err("Failed to send request POST".into());
+            }
+        };
 
-        self.encrypted_code = Self::extract_device_authorization_code(
-            respons
-                .headers()
-                .get("www-authenticate")
-                .unwrap()
-                .to_str()
-                .unwrap(),
-        )
-        .unwrap();
-
-        let email = Self::extract_sent_to(
-            respons
-                .headers()
-                .get("www-authenticate")
-                .unwrap()
-                .to_str()
-                .unwrap(),
-        )
-        .unwrap();
-        email
+        match response.headers().get("www-authenticate") {
+            Some(header_value) => match header_value.to_str() {
+                Ok(header_str) => match Self::extract_sent_to(header_str) {
+                    Some(email) => {
+                        return Ok(email);
+                    }
+                    None => {
+                        eprintln!("Error to extract email");
+                        return Err("Error to extract email".into());
+                    }
+                },
+                Err(err) => {
+                    eprintln!("Error at Header Email: {}", err);
+                    return Err("Error to extract email".into());
+                }
+            },
+            None => {
+                eprintln!("Error 'www-authenticate' not identified");
+                return Err("Error 'www-authenticate' not identified".into());
+            }
+        }
     }
 
     pub async fn exchange_certs(

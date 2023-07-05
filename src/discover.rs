@@ -30,6 +30,35 @@ pub struct Links {
     pub auth_device_resend_code: String,
     pub msat: String,
 }
+impl Default for Links {
+    fn default() -> Self {
+        Links {
+            application_status_by_prospect_id: Default::default(),
+            application_status_by_tax_id: Default::default(),
+            auth_device_resend_code: Default::default(),
+            auth_gen_certificates: Default::default(),
+            business_card_waitlist: Default::default(),
+            company_social_invite_by_slug: Default::default(),
+            email_verify: Default::default(),
+            get_customer_sessions: Default::default(),
+            lobby_offers: Default::default(),
+            login: Default::default(),
+            msat: Default::default(),
+            pusher_auth_channel: Default::default(),
+            register_prospect: Default::default(),
+            register_prospect_c: Default::default(),
+            register_prospect_company: Default::default(),
+            register_prospect_debit: Default::default(),
+            register_prospect_global_web: Default::default(),
+            register_prospect_savings_mgm: Default::default(),
+            register_prospect_savings_request_money: Default::default(),
+            register_prospect_savings_web: Default::default(),
+            register_prospect_ultraviolet_web: Default::default(),
+            request_password_reset: Default::default(),
+            reset_password: Default::default(),
+        }
+    }
+}
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct LinksAPP {
@@ -74,43 +103,9 @@ pub struct LinksAPP {
     pub approved_products: String,
     pub admin_revoke_all: String,
 }
-#[derive(Debug, Clone)]
-pub struct Discovery {
-    client: Client,
-    pub proxy_list_url: Links,
-    pub proxy_list_app_url: LinksAPP,
-    pub ghost_flame_url: String,
-}
-
-impl Discovery {
-    pub fn new() -> Self {
-        let client = reqwest::Client::new();
-        let proxy_list_url: Links = Links {
-            application_status_by_prospect_id: "".to_string(),
-            application_status_by_tax_id: "".to_string(),
-            auth_device_resend_code: "".to_string(),
-            auth_gen_certificates: "".to_string(),
-            business_card_waitlist: "".to_string(),
-            company_social_invite_by_slug: "".to_string(),
-            email_verify: "".to_string(),
-            get_customer_sessions: "".to_string(),
-            lobby_offers: "".to_string(),
-            login: "".to_string(),
-            msat: "".to_string(),
-            pusher_auth_channel: "".to_string(),
-            register_prospect: "".to_string(),
-            register_prospect_c: "".to_string(),
-            register_prospect_company: "".to_string(),
-            register_prospect_debit: "".to_string(),
-            register_prospect_global_web: "".to_string(),
-            register_prospect_savings_mgm: "".to_string(),
-            register_prospect_savings_request_money: "".to_string(),
-            register_prospect_savings_web: "".to_string(),
-            register_prospect_ultraviolet_web: "".to_string(),
-            request_password_reset: "".to_string(),
-            reset_password: "".to_string(),
-        };
-        let proxy_list_app_url = LinksAPP {
+impl Default for LinksAPP {
+    fn default() -> Self {
+        LinksAPP {
             account_recovery: "".to_string(),
             account_recovery_v2: "".to_string(),
             admin_revoke_all: "".to_string(),
@@ -151,7 +146,23 @@ impl Discovery {
             user_hypermedia: "".to_string(),
             user_update_credential: "".to_string(),
             userinfo: "".to_string(),
-        };
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Discovery {
+    client: Client,
+    pub proxy_list_url: Links,
+    pub proxy_list_app_url: LinksAPP,
+    pub ghost_flame_url: String,
+}
+
+impl Discovery {
+    pub fn new() -> Self {
+        let client = reqwest::Client::new();
+        let proxy_list_url: Links = Links::default();
+        let proxy_list_app_url = LinksAPP::default();
         let ghost_flame_url = "".to_string();
         Self {
             client,

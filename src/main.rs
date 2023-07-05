@@ -1,6 +1,6 @@
 mod cert {
     pub mod certificate;
-    pub(crate) mod certificate_dao;
+    pub mod certificate_dao;
 }
 mod endpoints {
     pub mod nucreatecertificate;
