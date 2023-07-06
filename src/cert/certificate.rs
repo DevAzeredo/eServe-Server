@@ -1,13 +1,12 @@
 use std::error::Error;
-
-use crate::{payload, DISC, REQUEST_HEADERS};
+use log::{error};
+use crate::{create_headers, payload, DISC, REQUEST_HEADERS};
 use openssl::error::ErrorStack as OpenSSLStackError;
 use openssl::pkcs12::Pkcs12;
 use openssl::pkey::{PKey, Private};
 use openssl::rsa::Rsa;
 use openssl::x509::X509;
 use regex::Regex;
-use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, USER_AGENT};
 use reqwest::{Client, Method};
 use serde::{Deserialize, Serialize};
 
@@ -72,15 +71,9 @@ impl Certificate {
         login: String,
         password: String,
         device_id: String,
+        url:String,
     ) -> Result<String, Box<dyn Error>> {
         let payload = payload::get_create_cert(login, password, device_id, self);
-        let url = DISC
-            .get()
-            .and_then(|disc_mutex| {
-                let disc = disc_mutex.lock().unwrap();
-                Some(disc.proxy_list_app_url.gen_certificate.clone())
-            })
-            .unwrap_or_default();
 
         let response = match Client::new()
             .request(Method::POST, url)
@@ -91,7 +84,7 @@ impl Certificate {
         {
             Ok(res) => res,
             Err(err) => {
-                eprintln!("Failed to send request POST error: {err}");
+                error!("Failed to send request POST error: {err}");
                 return Err("Failed to send request POST".into());
             }
         };
@@ -103,65 +96,108 @@ impl Certificate {
                         return Ok(email);
                     }
                     None => {
-                        eprintln!("Error to extract email");
+                        error!("Error to extract email");
                         return Err("Error to extract email".into());
                     }
                 },
                 Err(err) => {
-                    eprintln!("Error at Header Email: {}", err);
+                    error!("Error at Header Email: {}", err);
                     return Err("Error to extract email".into());
                 }
             },
             None => {
-                eprintln!("Error 'www-authenticate' not identified");
+                error!("Error 'www-authenticate' not identified");
                 return Err("Error 'www-authenticate' not identified".into());
             }
         }
     }
 
-    pub async fn exchange_certs(
+    pub async fn exchange(
         &mut self,
         code: &str,
         login: String,
         password: String,
         device_id: String,
-    ) -> String {
+        url:String,
+    ) -> Result<String, Box<dyn Error>> {
         if self.encrypted_code.is_empty() {
-            return "No encrypted code found. Did you call `request_code` before exchanging certs?"
-                .to_string();
+            return Err(
+                "No encrypted code found. Did you call `request_code` before exchanging certs?"
+                    .into(),
+            );
         }
         let mut payload = payload::get_create_cert(login, password, device_id, self);
         payload.insert("code".to_owned(), code.to_string());
         payload.insert("encrypted-code".to_owned(), self.encrypted_code.clone());
-        let mut header = HeaderMap::new();
-        header.insert(USER_AGENT, HeaderValue::from_static("oGarcom"));
-        header.insert(ACCEPT, HeaderValue::from_static("application/json"));
-        header.insert("X-Correlation-Id", HeaderValue::from_static("and-7-0-0"));
+        let header = create_headers();
 
-        let url = DISC
-            .get()
-            .and_then(|disc_mutex| {
-                let disc = disc_mutex.lock().unwrap();
-                Some(disc.proxy_list_app_url.gen_certificate.clone())
-            })
-            .unwrap_or_default();
-
-        let response = Client::new()
+        let response = match Client::new()
             .post(url)
             .headers(header)
             .json(&payload)
             .send()
             .await
-            .unwrap();
-        let data: ResCertificate = response.json().await.unwrap();
-        let cert1 = self.parse_cert(&data.certificate).unwrap();
-        let cert2 = self.parse_cert(&data.certificate_crypto).unwrap();
-        let pkcs12_1 = self.gen_cert(&self.key1, &cert1).unwrap();
-        let pkcs12_2 = self.gen_cert(&self.key2, &cert2).unwrap();
-        self.cert1 = Some(pkcs12_1.to_der().unwrap());
-        self.cert2 = Some(pkcs12_2.to_der().unwrap());
+        {
+            Ok(res) => res,
+            Err(err) => {
+                error!("Error to send request POST error: {err}");
+                return Err("Error to send request POST".into());
+            }
+        };
+
+        let data: ResCertificate = match response.json().await {
+            Ok(result) => result,
+            Err(_error) => {
+                return Err("Error during certificates exchanges".into());
+            }
+        };
+
+        let cert1 = match self.parse_cert(&data.certificate) {
+            Ok(result) => result,
+            Err(_error) => {
+                return Err("Error during parse certificate 1".into());
+            }
+        };
+
+        let cert2 = match self.parse_cert(&data.certificate_crypto) {
+            Ok(result) => result,
+            Err(_error) => {
+                return Err("Error during parse certificate 2".into());
+            }
+        };
+
+        let pkcs12_1 = match self.gen_cert(&self.key1, &cert1) {
+            Ok(result) => result,
+            Err(_error) => {
+                return Err("Error during generate pkcs12 1".into());
+            }
+        };
+
+        let pkcs12_2 = match self.gen_cert(&self.key2, &cert2) {
+            Ok(result) => result,
+            Err(_error) => {
+                return Err("Error during generate pkcs12 2".into());
+            }
+        };
+
+        match pkcs12_1.to_der() {
+            Ok(der_data) => {
+                self.cert1 = Some(der_data);
+            }
+            Err(_error) => {
+                return Err("Error to convert PKCS12 1 to DER".into());
+            }
+        }
+        match pkcs12_2.to_der() {
+            Ok(der_data) => {
+                self.cert2 = Some(der_data);
+            }
+            Err(_error) => {
+                return Err("Error to convert PKCS12 2 to DER".into());
+            }
+        }
         let res = String::from("Certificates successfully exchanged!");
-        res
+        Ok(res)
     }
 
     fn parse_cert(&self, content: &str) -> Result<X509, OpenSSLStackError> {

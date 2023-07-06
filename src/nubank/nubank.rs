@@ -1,3 +1,5 @@
+use std::error::Error;
+
 use crate::{
     cert::certificate_dao,
     payload,
@@ -38,24 +40,23 @@ impl Nubank {
             account_id: "".to_string(),
         }
     }
-    pub async fn authenticate_with_certificate(&mut self) -> bool {
+    pub async fn authenticate_with_certificate(
+        &mut self,
+        url: String,
+    ) -> Result<String, Box<dyn Error>> {
         let certificate = certificate_dao::get_by_login(self.login.clone()).await;
-        // carregar certificado no client reqwest
-        let ident = reqwest::Identity::from_pkcs12_der(
-            &certificate.cert1.clone().unwrap(),
+
+        let identity = reqwest::Identity::from_pkcs12_der(
+            &certificate
+                .cert1
+                .clone()
+                .ok_or("Error: Certificate not found")?,
             "oGarcomCertificate",
         )
-        .unwrap();
+        .map_err(|err| format!("Fail to create identity: {}", err))?;
 
-        let url = DISC
-            .get()
-            .and_then(|disc_mutex| {
-                let disc = disc_mutex.lock().unwrap();
-                Some(disc.proxy_list_app_url.token.clone())
-            })
-            .unwrap_or_default();
+        let client = ClientBuilder::new().identity(identity).build()?;
 
-        let client = ClientBuilder::new().identity(ident).build().unwrap();
         let response = client
             .post(url)
             .headers(REQUEST_HEADERS.clone())
@@ -64,12 +65,10 @@ impl Nubank {
                 self.password.clone(),
             ))
             .send()
-            .await
-            .unwrap();
+            .await?;
 
-        let json: Value = serde_json::from_str(&response.text().await.unwrap_or_default())
-            .ok()
-            .unwrap();
+        let json: Value = serde_json::from_str(&response.text().await?)?;
+
         self.access_token = json["access_token"]
             .as_str()
             .to_owned()
@@ -80,21 +79,15 @@ impl Nubank {
             .to_owned()
             .unwrap_or("")
             .to_string();
-        // setar ghost_flame url
-        if let Some(disc_mutex) = DISC.get() {
-            let mut disc = disc_mutex.lock().unwrap();
-            disc.ghost_flame_url = json["_links"]["ghostflame"]["href"]
-                .as_str()
-                .unwrap_or_default()
-                .to_owned();
-        }
 
-        true
+        Ok(json["_links"]["ghostflame"]["href"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned())
     }
 
-    pub async fn get_pix_keys(&mut self) -> bool {
+    pub async fn get_pix_keys(&mut self, url: String) -> bool {
         let certificate = certificate_dao::get_by_login(self.login.clone()).await;
-        // carregar certificado no client reqwest
         let ident = reqwest::Identity::from_pkcs12_der(
             &certificate.cert1.clone().unwrap(),
             "oGarcomCertificate",
@@ -103,7 +96,7 @@ impl Nubank {
         let client = ClientBuilder::new().identity(ident).build().unwrap();
         let token = format!("Bearer {}", self.access_token.clone());
 
-        let mut url = DISC
+        /*let mut url = DISC
             .get()
             .and_then(|disc_mutex| {
                 let disc = disc_mutex.lock().unwrap();
@@ -119,7 +112,7 @@ impl Nubank {
                     Some(disc.ghost_flame_url.clone())
                 })
                 .unwrap_or_default();
-        }
+        }*/
         let response = client
             .post(url)
             .headers(REQUEST_HEADERS.clone())
@@ -145,28 +138,26 @@ impl Nubank {
         true
     }
 
-    pub async fn create_pix_qr_code(&mut self, amount: f32) -> NubankPaymentRequest {
-        if self.pix.value.is_empty() {
+    pub async fn create_pix_qr_code(
+        &mut self,
+        amount: f32,
+        url: String,
+    ) -> Result<NubankPaymentRequest, Box<dyn Error>> {
+        /*if self.pix.value.is_empty() {
             self.get_pix_keys().await;
-        }
+        }*/
         let certificate = certificate_dao::get_by_login(self.login.clone()).await;
-        // carregar certificado no client reqwest
-        let ident = reqwest::Identity::from_pkcs12_der(
-            &certificate.cert1.clone().unwrap(),
+
+        let identity = reqwest::Identity::from_pkcs12_der(
+            &certificate
+                .cert1
+                .clone()
+                .ok_or("Error: Certificate not found")?,
             "oGarcomCertificate",
         )
-        .unwrap();
-        let client = ClientBuilder::new().identity(ident).build().unwrap();
+        .map_err(|err| format!("Fail to create identity: {}", err))?;
+        let client = ClientBuilder::new().identity(identity).build()?;
         let token = format!("Bearer {}", self.access_token.clone());
-
-        let url = DISC
-            .get()
-            .and_then(|disc_mutex| {
-                let disc = disc_mutex.lock().unwrap();
-                Some(disc.ghost_flame_url.clone())
-            })
-            .unwrap_or_default();
-
         let response = client
             .post(url)
             .headers(REQUEST_HEADERS.clone())
@@ -178,23 +169,22 @@ impl Nubank {
                 generate_transaction_id(),
             ))
             .send()
-            .await
-            .unwrap();
+            .await?;
 
         let respond: serde_json::Value =
-            serde_json::from_str(&response.text().await.unwrap_or("".to_string())).unwrap();
+            serde_json::from_str(&response.text().await.unwrap_or("".to_string()))?;
 
         let payment_request_json = &respond["data"]["createPaymentRequest"]["paymentRequest"];
 
         let payment_request: NubankPaymentRequest =
             serde_json::from_value(payment_request_json.clone()).unwrap_or(
-                NubankPaymentRequest::new("Erro ao gerar pagamento".to_owned()),
+                NubankPaymentRequest::new("Error to Request Payment".to_owned()),
             );
         let res = payment_request.clone();
         if !payment_request.id.is_empty() {
             payment_dao::nubank_create(payment_request, self.login.clone()).await;
         }
-        res
+        Ok(res)
     }
 }
 

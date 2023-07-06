@@ -15,8 +15,10 @@ mod payment {
     pub mod payment;
     pub mod payment_dao;
 }
+
+use env_logger;
 use crate::discover::Discovery;
-use actix_web::{App, HttpServer};
+use actix_web::{App, HttpServer, web};
 use endpoints::{
     nucreatecertificate::create_certificate, nupayment::nubank_payment_request,
     nusavecertificate::save_certificate,
@@ -47,13 +49,13 @@ fn create_headers() -> reqwest::header::HeaderMap {
 
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
-    let mut disc = Discovery::new();
-    disc.init().await;
-    DISC.set(disc.into()).unwrap();
+    let disc = web::Data::new(Discovery::new().init().await);
     DB.connect("file://db.db").await.unwrap();
     DB.use_ns("namespace").use_db("database").await.unwrap();
-    HttpServer::new(|| {
+    env_logger::init();
+    HttpServer::new(move || {
         App::new()
+        .app_data(disc.clone())
             .service(create_certificate)
             .service(save_certificate)
             .service(nubank_payment_request)

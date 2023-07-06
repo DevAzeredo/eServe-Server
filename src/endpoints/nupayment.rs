@@ -1,17 +1,31 @@
-use actix_web::{HttpResponse, web, Responder};
+use crate::{discover::Discovery, nubank::nubank_dao};
+use actix_web::{web, HttpResponse, Responder};
 use serde::Deserialize;
-
-use crate::nubank::nubank_dao;
 
 #[derive(Debug, Deserialize)]
 struct NuPaymentRequest {
     login: String,
     amount: f32,
 }
-#[actix_web::post("/nupaymentrequest")]
-async fn nubank_payment_request(request: web::Json<NuPaymentRequest>) -> impl Responder {
+#[actix_web::post("/payment/request")]
+async fn nubank_payment_request(
+    request: web::Json<NuPaymentRequest>,
+    disc: web::Data<Discovery>,
+) -> impl Responder {
     let mut nu = nubank_dao::get_by_login(request.login.clone()).await;
-    nu.authenticate_with_certificate().await;
-    let res = nu.create_pix_qr_code(request.amount).await;
+    match nu
+        .authenticate_with_certificate(disc.proxy_list_app_url.token.clone())
+        .await
+    {
+        Ok(res) => res,
+        Err(_error) => return HttpResponse::InternalServerError().finish(),
+    };
+    let res = match nu
+        .create_pix_qr_code(request.amount, disc.ghost_flame_url.clone())
+        .await
+    {
+        Ok(payment) => payment,
+        Err(_error) => return HttpResponse::InternalServerError().finish(),
+    };
     HttpResponse::Ok().json(res)
 }

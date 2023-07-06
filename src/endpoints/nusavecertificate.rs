@@ -1,28 +1,34 @@
 use actix_web::{web, HttpResponse, Responder};
 use serde::Deserialize;
 
-use crate::{cert::certificate_dao, nubank::nubank_dao};
+use crate::{cert::certificate_dao, nubank::nubank_dao, discover::Discovery};
 
 #[derive(Debug, Deserialize)]
 struct CodeCertificateRequest {
     login: String,
     code: String,
 }
-#[actix_web::post("/nusavecertificate")]
-async fn save_certificate(request: web::Json<CodeCertificateRequest>) -> impl Responder {
+#[actix_web::post("/certificate/save")]
+async fn save_certificate(request: web::Json<CodeCertificateRequest>, disc: web::Data<Discovery>) -> impl Responder {
     let mut certificate = certificate_dao::get_by_login(request.login.clone()).await;
-    let nu = nubank_dao::get_by_login(request.login.clone()).await;
+    let nubank = nubank_dao::get_by_login(request.login.clone()).await;
     let code = request.code.clone();
 
-    certificate
-        .exchange_certs(
+    match certificate
+        .exchange(
             &code,
-            nu.login.clone(),
-            nu.password.clone(),
-            nu.device_id.clone(),
+            nubank.login.clone(),
+            nubank.password.clone(),
+            nubank.device_id.clone(),
+            disc.proxy_list_app_url.gen_certificate.clone()
         )
-        .await;
-    certificate_dao::update(certificate, nu.login.clone()).await;
-    nubank_dao::update(nu).await;
-    HttpResponse::Ok()
+        .await
+    {
+        Ok(_result) => {
+            certificate_dao::update(certificate, nubank.login.clone()).await;
+            nubank_dao::update(nubank).await;
+            return HttpResponse::Ok();
+        }
+        Err(_error) => return HttpResponse::InternalServerError(),
+    }
 }
