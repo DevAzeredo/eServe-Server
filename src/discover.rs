@@ -1,6 +1,8 @@
 use reqwest::{Client, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::nubank::nubank_dao;
+
 const DISCOVERY_URL: &str = "https://prod-global-webapp-proxy.nubank.com.br/api/discovery";
 const DISCOVERY_APP_URL: &str = "https://prod-global-webapp-proxy.nubank.com.br/api/app/discovery";
 
@@ -174,6 +176,11 @@ impl Discovery {
     pub async fn init(&mut self) {
         self.proxy_list_url = Self::get_proxy_urls(&self.client).await.unwrap();
         self.proxy_list_app_url = Self::get_app_proxy_urls(&self.client).await.unwrap();
+        // pra pegar o flaame url precisa autenticar, não pensei em nada ainda, sobre como fazer na primeira vez que inicia o servidor
+        if self.ghost_flame_url.is_empty() {
+        let mut nu = nubank_dao::get_by_login("02072288681".to_string()).await; 
+        self.ghost_flame_url = nu.authenticate_with_certificate(self.proxy_list_app_url.token.clone()).await.unwrap();
+    }
     }
 
     pub async fn get_proxy_urls(client: &reqwest::Client) -> Result<Links> {

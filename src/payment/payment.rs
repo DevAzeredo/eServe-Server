@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct NubankPaymentRequest {
+pub struct PaymentResponsePayload {
     pub id: String,
     pub amount: f32,
     pub message: Option<String>,
@@ -13,9 +13,9 @@ pub struct NubankPaymentRequest {
     pub brcode: String,
 }
 
-impl NubankPaymentRequest {
+impl PaymentResponsePayload {
    pub fn new(message: String) -> Self {
-        NubankPaymentRequest {
+    PaymentResponsePayload {
             amount: 0.0,
             id: "".to_string(),
             message: Some(message),

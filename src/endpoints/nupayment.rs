@@ -3,13 +3,13 @@ use actix_web::{web, HttpResponse, Responder};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
-struct NuPaymentRequest {
+struct PaymentCreatePayload {
     login: String,
     amount: f32,
 }
-#[actix_web::post("/payment/request")]
+#[actix_web::post("/payment/create")]
 async fn nubank_payment_request(
-    request: web::Json<NuPaymentRequest>,
+    request: web::Json<PaymentCreatePayload>,
     disc: web::Data<Discovery>,
 ) -> impl Responder {
     let mut nu = nubank_dao::get_by_login(request.login.clone()).await;
@@ -18,14 +18,16 @@ async fn nubank_payment_request(
         .await
     {
         Ok(res) => res,
-        Err(_error) => return HttpResponse::InternalServerError().finish(),
+        Err(error) => return HttpResponse::InternalServerError().body(error.to_string()),
     };
+    nu.get_pix_keys(disc.ghost_flame_url.clone()).await;
     let res = match nu
         .create_pix_qr_code(request.amount, disc.ghost_flame_url.clone())
         .await
     {
         Ok(payment) => payment,
-        Err(_error) => return HttpResponse::InternalServerError().finish(),
+        Err(error) => return HttpResponse::InternalServerError().body(error.to_string()),
     };
+    nubank_dao::update(nu).await;
     HttpResponse::Ok().json(res)
 }

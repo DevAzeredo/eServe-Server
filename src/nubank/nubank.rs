@@ -3,16 +3,15 @@ use std::error::Error;
 use crate::{
     cert::certificate_dao,
     payload,
-    payment::{payment::NubankPaymentRequest, payment_dao},
-    queries::{self, get_create_pix_qr_code},
-    DISC, REQUEST_HEADERS,
+    payment::{payment::PaymentResponsePayload, payment_dao},
+    queries::{self, get_create_pix_qr_code, get_generic_receipt_screen_query},
+    REQUEST_HEADERS,
 };
 use rand::{distributions::Alphanumeric, thread_rng, Rng};
 use reqwest::{header::AUTHORIZATION, ClientBuilder};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-//client: ClientBuilder::new().identity(identiti).build().unwrap(),
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Nubank {
     pub login: String,
@@ -68,22 +67,23 @@ impl Nubank {
             .await?;
 
         let json: Value = serde_json::from_str(&response.text().await?)?;
-
-        self.access_token = json["access_token"]
-            .as_str()
-            .to_owned()
-            .unwrap_or("")
-            .to_string();
-        self.refresh_token = json["refresh_token"]
-            .as_str()
-            .to_owned()
-            .unwrap_or("")
-            .to_string();
-
-        Ok(json["_links"]["ghostflame"]["href"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned())
+        if let Some(access_token_href) = json["access_token"].as_str() {
+            self.access_token = access_token_href.to_string();
+        } else {
+            return Err("Access Token not found in the response".to_string().into());
+        }
+        
+        if let Some(refresh_token_href) = json["refresh_token"].as_str() {
+            self.refresh_token = refresh_token_href.to_string();
+        } else {
+            return Err("Refresh Token not found in the response".to_string().into());
+        }
+        
+        if let Some(ghostflame_href) = json["_links"]["savings_account"]["href"].as_str() {
+            Ok(ghostflame_href.to_string())
+        } else {
+            return Err("GhostFlame not found in the response".to_string().into());
+        }
     }
 
     pub async fn get_pix_keys(&mut self, url: String) -> bool {
@@ -96,23 +96,6 @@ impl Nubank {
         let client = ClientBuilder::new().identity(ident).build().unwrap();
         let token = format!("Bearer {}", self.access_token.clone());
 
-        /*let mut url = DISC
-            .get()
-            .and_then(|disc_mutex| {
-                let disc = disc_mutex.lock().unwrap();
-                Some(disc.ghost_flame_url.clone())
-            })
-            .unwrap_or_default();
-        if url.is_empty() {
-            self.authenticate_with_certificate().await;
-            url = DISC
-                .get()
-                .and_then(|disc_mutex| {
-                    let disc = disc_mutex.lock().unwrap();
-                    Some(disc.ghost_flame_url.clone())
-                })
-                .unwrap_or_default();
-        }*/
         let response = client
             .post(url)
             .headers(REQUEST_HEADERS.clone())
@@ -142,7 +125,7 @@ impl Nubank {
         &mut self,
         amount: f32,
         url: String,
-    ) -> Result<NubankPaymentRequest, Box<dyn Error>> {
+    ) -> Result<PaymentResponsePayload, Box<dyn Error>> {
         /*if self.pix.value.is_empty() {
             self.get_pix_keys().await;
         }*/
@@ -176,15 +159,48 @@ impl Nubank {
 
         let payment_request_json = &respond["data"]["createPaymentRequest"]["paymentRequest"];
 
-        let payment_request: NubankPaymentRequest =
+        let payment_request: PaymentResponsePayload =
             serde_json::from_value(payment_request_json.clone()).unwrap_or(
-                NubankPaymentRequest::new("Error to Request Payment".to_owned()),
+                PaymentResponsePayload::new("Error to Request Payment".to_owned()),
             );
         let res = payment_request.clone();
         if !payment_request.id.is_empty() {
             payment_dao::nubank_create(payment_request, self.login.clone()).await;
         }
         Ok(res)
+    }
+
+    pub async fn get_pix_by_identifier(
+        &mut self,
+        typ: String,
+        id: String,
+        url: String,
+    ) -> Result<String, Box<dyn Error>> {
+        let certificate = certificate_dao::get_by_login(self.login.clone()).await;
+
+        let identity = reqwest::Identity::from_pkcs12_der(
+            &certificate
+                .cert1
+                .clone()
+                .ok_or("Error: Certificate not found")?,
+            "oGarcomCertificate",
+        )
+        .map_err(|err| format!("Fail to create identity: {}", err))?;
+        let client = ClientBuilder::new().identity(identity).build()?;
+        let token = format!("Bearer {}", self.access_token.clone());
+
+        let response = client
+            .post(url)
+            .headers(REQUEST_HEADERS.clone())
+            .header(AUTHORIZATION, token)
+            .json(&get_generic_receipt_screen_query(&typ, &id))
+            .send()
+            .await?;
+
+        let respond: serde_json::Value =
+            serde_json::from_str(&response.text().await.unwrap_or("".to_string()))?;
+        println!("{:?}", respond);
+        Ok(respond.to_string())
     }
 }
 
@@ -203,4 +219,11 @@ fn generate_transaction_id() -> String {
         .collect();
 
     transaction_id
+}
+fn extract_token(response: &Value) -> Option<&str> {
+    if let Some(access_token) = response["_links"]["access_token"].as_str() {
+        Some(access_token)
+    } else {
+        None
+    }
 }

@@ -1,4 +1,4 @@
-use actix_web::{web, HttpResponse, Responder};
+use actix_web::{web::{self, Data}, HttpResponse, Responder};
 use rand::{distributions::Alphanumeric, Rng};
 use serde::{Deserialize, Serialize};
 
@@ -18,7 +18,7 @@ struct CertificateResponse {
 }
 
 #[actix_web::post("/certificate/create")]
-async fn create_certificate(request: web::Json<CertificateRequest>, disc: web::Data<Discovery>) -> impl Responder {
+async fn create_certificate(request: web::Json<CertificateRequest>, disc: Data<Discovery>) -> impl Responder {
     let mut certificate = Certificate::new();
     let nu = Nubank::new(
         request.login.clone(),
@@ -38,7 +38,7 @@ async fn create_certificate(request: web::Json<CertificateRequest>, disc: web::D
 
     let response = match email {
         Ok(email_string) => CertificateResponse {
-            message: "Sucess".to_string(),
+            message: "Success".to_string(),
             email: email_string,
         },
         Err(err) => CertificateResponse {

@@ -1,6 +1,5 @@
-use std::error::Error;
-use log::{error};
-use crate::{create_headers, payload, DISC, REQUEST_HEADERS};
+use crate::{create_headers, payload, REQUEST_HEADERS};
+use log::error;
 use openssl::error::ErrorStack as OpenSSLStackError;
 use openssl::pkcs12::Pkcs12;
 use openssl::pkey::{PKey, Private};
@@ -9,6 +8,7 @@ use openssl::x509::X509;
 use regex::Regex;
 use reqwest::{Client, Method};
 use serde::{Deserialize, Serialize};
+use std::error::Error;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Certificate {
@@ -71,7 +71,7 @@ impl Certificate {
         login: String,
         password: String,
         device_id: String,
-        url:String,
+        url: String,
     ) -> Result<String, Box<dyn Error>> {
         let payload = payload::get_create_cert(login, password, device_id, self);
 
@@ -88,27 +88,15 @@ impl Certificate {
                 return Err("Failed to send request POST".into());
             }
         };
-
         match response.headers().get("www-authenticate") {
-            Some(header_value) => match header_value.to_str() {
-                Ok(header_str) => match Self::extract_sent_to(header_str) {
-                    Some(email) => {
-                        return Ok(email);
-                    }
-                    None => {
-                        error!("Error to extract email");
-                        return Err("Error to extract email".into());
-                    }
-                },
-                Err(err) => {
-                    error!("Error at Header Email: {}", err);
-                    return Err("Error to extract email".into());
-                }
-            },
-            None => {
-                error!("Error 'www-authenticate' not identified");
-                return Err("Error 'www-authenticate' not identified".into());
+            Some(header_value) => {
+                let header_str = header_value.to_str()?;
+                let email = Self::extract_sent_to(header_str).ok_or("Error extracting email")?;
+                self.encrypted_code = Self::extract_device_authorization_code(header_str).unwrap();
+
+                Ok(email)
             }
+            None => Err("'www-authenticate' header not found".into()),
         }
     }
 
@@ -118,7 +106,7 @@ impl Certificate {
         login: String,
         password: String,
         device_id: String,
-        url:String,
+        url: String,
     ) -> Result<String, Box<dyn Error>> {
         if self.encrypted_code.is_empty() {
             return Err(
@@ -147,8 +135,8 @@ impl Certificate {
 
         let data: ResCertificate = match response.json().await {
             Ok(result) => result,
-            Err(_error) => {
-                return Err("Error during certificates exchanges".into());
+            Err(error) => {
+                return Err(error.to_string().into());
             }
         };
 
