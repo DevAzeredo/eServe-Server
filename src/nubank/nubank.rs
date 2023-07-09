@@ -4,13 +4,13 @@ use crate::{
     cert::certificate_dao,
     payload,
     payment::{payment::PaymentResponsePayload, payment_dao},
-    queries::{self, get_create_pix_qr_code, get_generic_receipt_screen_query},
+    queries::{self, feed_items_query, get_create_pix_qr_code, get_generic_receipt_screen_query},
     REQUEST_HEADERS,
 };
 use rand::{distributions::Alphanumeric, thread_rng, Rng};
 use reqwest::{header::AUTHORIZATION, ClientBuilder};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Map, Value};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Nubank {
@@ -72,13 +72,13 @@ impl Nubank {
         } else {
             return Err("Access Token not found in the response".to_string().into());
         }
-        
+
         if let Some(refresh_token_href) = json["refresh_token"].as_str() {
             self.refresh_token = refresh_token_href.to_string();
         } else {
             return Err("Refresh Token not found in the response".to_string().into());
         }
-        
+
         if let Some(ghostflame_href) = json["_links"]["savings_account"]["href"].as_str() {
             Ok(ghostflame_href.to_string())
         } else {
@@ -193,14 +193,18 @@ impl Nubank {
             .post(url)
             .headers(REQUEST_HEADERS.clone())
             .header(AUTHORIZATION, token)
-            .json(&get_generic_receipt_screen_query(&typ, &id))
+            .json(&feed_items_query(""))
             .send()
             .await?;
 
         let respond: serde_json::Value =
             serde_json::from_str(&response.text().await.unwrap_or("".to_string()))?;
-        println!("{:?}", respond);
-        Ok(respond.to_string())
+
+        if let Some(node) = find_node_by_id(&respond, &id) {
+            Ok(json!(node).to_string())
+        } else {
+            return Err("deu ruim".to_string().into());
+        }
     }
 }
 
@@ -220,10 +224,21 @@ fn generate_transaction_id() -> String {
 
     transaction_id
 }
-fn extract_token(response: &Value) -> Option<&str> {
-    if let Some(access_token) = response["_links"]["access_token"].as_str() {
-        Some(access_token)
-    } else {
-        None
+
+fn find_node_by_id<'a>(json_value: &'a Value, id: &'a str) -> Option<&'a Map<String, Value>> {
+    if let Some(nodes) =
+        json_value["data"]["viewer"]["savingsAccount"]["feedItems"]["edges"].as_array()
+    {
+        for edge in nodes {
+            if let Some(node) = edge["node"].as_object() {
+                if let Some(node_id) = node["id"].as_str() {
+                    if node_id == id {
+                        return Some(node);
+                    }
+                }
+            }
+        }
     }
+
+    None
 }

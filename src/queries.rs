@@ -118,5 +118,44 @@ pub fn get_generic_receipt_screen_query(typ: &str, id: &str) -> Value {
             "id": id
         }
     });
+    //println!("{}", ret);
     ret
+}
+
+pub fn feed_items_query(cursor: &str) -> Value {
+    let query = r#"query feed_items($cursor: String) {
+        viewer {
+            savingsAccount {
+                feedItems(cursor: $cursor) {
+                    pageInfo {
+                        hasNextPage
+                    }
+                    edges {
+                        cursor
+                        node {
+                            id
+                            title
+                            detail
+                            postDate
+                            displayDate
+                            footer
+                            strikethrough
+                            showClock
+                            iconKey
+                            detailsDeeplink
+                            tags
+                            kind
+                        }
+                    }
+                }
+            }
+        }
+    }"#;
+
+    json!({
+        "query": query,
+        "variables": {
+            "cursor": cursor
+        }
+    })
 }
