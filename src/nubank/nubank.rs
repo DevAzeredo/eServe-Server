@@ -4,11 +4,11 @@ use crate::{
     cert::certificate_dao,
     payload,
     payment::{payment::PaymentResponsePayload, payment_dao},
-    queries::{self, feed_items_query, get_create_pix_qr_code, get_generic_receipt_screen_query},
+    queries::{self, feed_items_query, get_create_pix_qr_code},
     REQUEST_HEADERS,
 };
 use rand::{distributions::Alphanumeric, thread_rng, Rng};
-use reqwest::{header::AUTHORIZATION, ClientBuilder};
+use reqwest::{header::AUTHORIZATION, Client, ClientBuilder};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
@@ -43,18 +43,7 @@ impl Nubank {
         &mut self,
         url: String,
     ) -> Result<String, Box<dyn Error>> {
-        let certificate = certificate_dao::get_by_login(self.login.clone()).await;
-
-        let identity = reqwest::Identity::from_pkcs12_der(
-            &certificate
-                .cert1
-                .clone()
-                .ok_or("Error: Certificate not found")?,
-            "oGarcomCertificate",
-        )
-        .map_err(|err| format!("Fail to create identity: {}", err))?;
-
-        let client = ClientBuilder::new().identity(identity).build()?;
+        let client = self.get_client_with_identity().await?;
 
         let response = client
             .post(url)
@@ -86,14 +75,8 @@ impl Nubank {
         }
     }
 
-    pub async fn get_pix_keys(&mut self, url: String) -> bool {
-        let certificate = certificate_dao::get_by_login(self.login.clone()).await;
-        let ident = reqwest::Identity::from_pkcs12_der(
-            &certificate.cert1.clone().unwrap(),
-            "oGarcomCertificate",
-        )
-        .unwrap();
-        let client = ClientBuilder::new().identity(ident).build().unwrap();
+    pub async fn get_pix_keys(&mut self, url: String) -> Result<bool, Box<dyn Error>> {
+        let client = self.get_client_with_identity().await?;
         let token = format!("Bearer {}", self.access_token.clone());
 
         let response = client
@@ -102,8 +85,7 @@ impl Nubank {
             .header(AUTHORIZATION, token)
             .json(&queries::get_pix_keys())
             .send()
-            .await
-            .unwrap();
+            .await?;
 
         let response: Value =
             serde_json::from_str(&response.text().await.unwrap_or("".to_string())).unwrap();
@@ -118,7 +100,7 @@ impl Nubank {
         self.pix.value = first_key["value"].as_str().unwrap_or("").to_string();
         self.account_id = savings_account["id"].as_str().unwrap_or("").to_string();
 
-        true
+        Ok(true)
     }
 
     pub async fn create_pix_qr_code(
@@ -126,20 +108,7 @@ impl Nubank {
         amount: f32,
         url: String,
     ) -> Result<PaymentResponsePayload, Box<dyn Error>> {
-        /*if self.pix.value.is_empty() {
-            self.get_pix_keys().await;
-        }*/
-        let certificate = certificate_dao::get_by_login(self.login.clone()).await;
-
-        let identity = reqwest::Identity::from_pkcs12_der(
-            &certificate
-                .cert1
-                .clone()
-                .ok_or("Error: Certificate not found")?,
-            "oGarcomCertificate",
-        )
-        .map_err(|err| format!("Fail to create identity: {}", err))?;
-        let client = ClientBuilder::new().identity(identity).build()?;
+        let client = self.get_client_with_identity().await?;
         let token = format!("Bearer {}", self.access_token.clone());
         let response = client
             .post(url)
@@ -172,23 +141,11 @@ impl Nubank {
 
     pub async fn get_pix_by_identifier(
         &mut self,
-        typ: String,
         id: String,
         url: String,
     ) -> Result<String, Box<dyn Error>> {
-        let certificate = certificate_dao::get_by_login(self.login.clone()).await;
-
-        let identity = reqwest::Identity::from_pkcs12_der(
-            &certificate
-                .cert1
-                .clone()
-                .ok_or("Error: Certificate not found")?,
-            "oGarcomCertificate",
-        )
-        .map_err(|err| format!("Fail to create identity: {}", err))?;
-        let client = ClientBuilder::new().identity(identity).build()?;
         let token = format!("Bearer {}", self.access_token.clone());
-
+        let client = self.get_client_with_identity().await?;
         let response = client
             .post(url)
             .headers(REQUEST_HEADERS.clone())
@@ -205,6 +162,19 @@ impl Nubank {
         } else {
             return Err("deu ruim".to_string().into());
         }
+    }
+    async fn get_client_with_identity(&self) -> Result<Client, Box<dyn Error>> {
+        let certificate = certificate_dao::get_by_login(self.login.clone()).await;
+        let identity = reqwest::Identity::from_pkcs12_der(
+            &certificate
+                .cert1
+                .clone()
+                .ok_or("Error: Certificate not found")?,
+            "oGarcomCertificate",
+        )
+        .map_err(|err| format!("Fail to create identity: {}", err))?;
+        let client = ClientBuilder::new().identity(identity).build()?;
+        Ok(client)
     }
 }
 

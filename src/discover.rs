@@ -1,11 +1,15 @@
 use reqwest::{Client, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::nubank::nubank_dao;
+use crate::{nubank::nubank_dao, DB};
 
 const DISCOVERY_URL: &str = "https://prod-global-webapp-proxy.nubank.com.br/api/discovery";
 const DISCOVERY_APP_URL: &str = "https://prod-global-webapp-proxy.nubank.com.br/api/app/discovery";
 
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct url {
+    link: String,
+}
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Links {
     pub company_social_invite_by_slug: String,
@@ -185,6 +189,15 @@ impl Discovery {
                 .unwrap();
             nubank_dao::update(nu).await;
         }
+    }
+    pub async fn salvar_url_ghost_flame(&self, ghost_flame_url: String) {
+        let _update: url = DB
+            .update(("url", "ghost_flame_url"))
+            .content(url {
+                link: ghost_flame_url,
+            })
+            .await
+            .unwrap();
     }
 
     pub async fn get_proxy_urls(client: &reqwest::Client) -> Result<Links> {

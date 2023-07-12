@@ -14,7 +14,7 @@ async fn nubank_payment_details(
 ) -> impl Responder {
     let mut nu = nubank_dao::get_by_login(request.login.clone()).await;
     let res = match nu
-        .get_pix_by_identifier("TRANSFER_IN".to_string(), request.id.clone(), disc.ghost_flame_url.clone())
+        .get_pix_by_identifier(request.id.clone(), disc.ghost_flame_url.clone())
         .await
     {
         Ok(payment) => payment,

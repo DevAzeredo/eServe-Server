@@ -20,7 +20,12 @@ async fn nubank_payment_request(
         Ok(res) => res,
         Err(error) => return HttpResponse::InternalServerError().body(error.to_string()),
     };
-    nu.get_pix_keys(disc.ghost_flame_url.clone()).await;
+    
+    match nu.get_pix_keys(disc.ghost_flame_url.clone()).await {
+        Ok(res) => res,
+        Err(error) => return HttpResponse::InternalServerError().body(error.to_string()),
+    };
+
     let res = match nu
         .create_pix_qr_code(request.amount, disc.ghost_flame_url.clone())
         .await
@@ -28,6 +33,7 @@ async fn nubank_payment_request(
         Ok(payment) => payment,
         Err(error) => return HttpResponse::InternalServerError().body(error.to_string()),
     };
+
     nubank_dao::update(nu).await;
     HttpResponse::Ok().json(res)
 }

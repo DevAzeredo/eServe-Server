@@ -67,61 +67,6 @@ pub fn get_create_pix_qr_code(
     payload
 }
 
-pub fn get_generic_receipt_screen_query(typ: &str, id: &str) -> Value {
-    let ret = json!({
-        "query": r#"query get_generic_receipt_screen($type: String!, $id: ID!) {
-            viewer {
-                savingsAccount {
-                    getGenericReceiptScreen(type: $type, id: $id) {
-                        screenShowShareAction
-                        screenType
-                        screenPieces {
-                            __typename
-                            fallbackMessage
-                            ... on ReceiptHeaderPiece {
-                                headerTitle
-                                headerSubtitle
-                            }
-                            ... on ReceiptMessagePiece {
-                                messageTitle
-                                messageContent
-                            }
-                            ... on ReceiptFooterPiece {
-                                footerTitle
-                                footerContent
-                            }
-                            ... on ReceiptTablePiece {
-                                tableHeader {
-                                    icon
-                                    title
-                                    subtitle
-                                    deeplinkWithMeta {
-                                        href
-                                        analytics {
-                                            key
-                                            value
-                                        }
-                                    }
-                                }
-                                tableItems {
-                                    label
-                                    value
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }"#,
-        "variables": {
-            "type": typ,
-            "id": id
-        }
-    });
-    //println!("{}", ret);
-    ret
-}
-
 pub fn feed_items_query(cursor: &str) -> Value {
     let query = r#"query feed_items($cursor: String) {
         viewer {
