@@ -39,7 +39,7 @@ fn create_headers() -> reqwest::header::HeaderMap {
     let mut headers = reqwest::header::HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
-    headers.insert(USER_AGENT, HeaderValue::from_static("oGarcom"));
+    headers.insert(USER_AGENT, HeaderValue::from_static("NuRust"));
     headers.insert("X-Correlation-Id", HeaderValue::from_static("and-7-0-0"));
     headers
 }

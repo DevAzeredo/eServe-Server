@@ -1549,6 +1549,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "nu_rust"
+version = "0.1.0"
+dependencies = [
+ "actix-web",
+ "env_logger",
+ "lazy_static",
+ "log",
+ "once_cell",
+ "openssl",
+ "openssl-sys",
+ "rand",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "surrealdb",
+]
+
+[[package]]
 name = "num-bigint"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1587,25 +1606,6 @@ checksum = "0fac9e2da13b5eb447a6ce3d392f23a29d8694bff781bf03a16cd9ac8697593b"
 dependencies = [
  "hermit-abi 0.2.6",
  "libc",
-]
-
-[[package]]
-name = "o_garcom_server"
-version = "0.1.0"
-dependencies = [
- "actix-web",
- "env_logger",
- "lazy_static",
- "log",
- "once_cell",
- "openssl",
- "openssl-sys",
- "rand",
- "regex",
- "reqwest",
- "serde",
- "serde_json",
- "surrealdb",
 ]
 
 [[package]]

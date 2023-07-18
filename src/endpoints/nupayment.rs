@@ -13,21 +13,23 @@ async fn nubank_payment_request(
     disc: web::Data<Discovery>,
 ) -> impl Responder {
     let mut nu = nubank_dao::get_by_login(request.login.clone()).await;
-    match nu
+    let ghost = match nu
         .authenticate_with_certificate(disc.proxy_list_app_url.token.clone())
         .await
     {
         Ok(res) => res,
         Err(error) => return HttpResponse::InternalServerError().body(error.to_string()),
     };
-    
-    match nu.get_pix_keys(disc.ghost_flame_url.clone()).await {
+
+    disc.salvar_url_ghost_flame(ghost.clone()).await;
+
+    match nu.get_pix_keys(ghost.clone()).await {
         Ok(res) => res,
         Err(error) => return HttpResponse::InternalServerError().body(error.to_string()),
     };
 
     let res = match nu
-        .create_pix_qr_code(request.amount, disc.ghost_flame_url.clone())
+        .create_pix_qr_code(request.amount, ghost)
         .await
     {
         Ok(payment) => payment,

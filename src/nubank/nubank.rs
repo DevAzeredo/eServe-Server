@@ -1,5 +1,4 @@
 use std::error::Error;
-
 use crate::{
     cert::certificate_dao,
     payload,
@@ -56,6 +55,7 @@ impl Nubank {
             .await?;
 
         let json: Value = serde_json::from_str(&response.text().await?)?;
+        
         if let Some(access_token_href) = json["access_token"].as_str() {
             self.access_token = access_token_href.to_string();
         } else {
@@ -160,7 +160,7 @@ impl Nubank {
         if let Some(node) = find_node_by_id(&respond, &id) {
             Ok(json!(node).to_string())
         } else {
-            return Err("deu ruim".to_string().into());
+            return Err("Not found".to_string().into());
         }
     }
     async fn get_client_with_identity(&self) -> Result<Client, Box<dyn Error>> {
@@ -170,7 +170,7 @@ impl Nubank {
                 .cert1
                 .clone()
                 .ok_or("Error: Certificate not found")?,
-            "oGarcomCertificate",
+            "NuRust",
         )
         .map_err(|err| format!("Fail to create identity: {}", err))?;
         let client = ClientBuilder::new().identity(identity).build()?;

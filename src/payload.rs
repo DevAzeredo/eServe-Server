@@ -34,7 +34,7 @@ pub fn get_create_cert(
     );
     payload.insert(
         "model".to_string(),
-        format!("oGarcom ({})", device_id.to_string()),
+        format!("NuRust ({})", device_id.to_string()),
     );
     payload.insert("device_id".to_string(), device_id.to_string());
     payload

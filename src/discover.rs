@@ -1,13 +1,13 @@
+use crate::DB;
 use reqwest::{Client, Result};
 use serde::{Deserialize, Serialize};
-
-use crate::{nubank::nubank_dao, DB};
+use std::error::Error;
 
 const DISCOVERY_URL: &str = "https://prod-global-webapp-proxy.nubank.com.br/api/discovery";
 const DISCOVERY_APP_URL: &str = "https://prod-global-webapp-proxy.nubank.com.br/api/app/discovery";
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct url {
+pub struct Url {
     link: String,
 }
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -161,7 +161,6 @@ pub struct Discovery {
     client: Client,
     pub proxy_list_url: Links,
     pub proxy_list_app_url: LinksAPP,
-    pub ghost_flame_url: String,
 }
 
 impl Discovery {
@@ -169,37 +168,29 @@ impl Discovery {
         let client = reqwest::Client::new();
         let proxy_list_url: Links = Links::default();
         let proxy_list_app_url = LinksAPP::default();
-        let ghost_flame_url = "".to_string();
         Self {
             client,
             proxy_list_url,
             proxy_list_app_url,
-            ghost_flame_url,
         }
     }
     pub async fn init(&mut self) {
         self.proxy_list_url = Self::get_proxy_urls(&self.client).await.unwrap();
         self.proxy_list_app_url = Self::get_app_proxy_urls(&self.client).await.unwrap();
-        // pra pegar o flaame url precisa autenticar, não pensei em nada ainda, sobre como fazer na primeira vez que inicia o servidor
-        if self.ghost_flame_url.is_empty() {
-            let mut nu = nubank_dao::get_by_login("02072288681".to_string()).await;
-            self.ghost_flame_url = nu
-                .authenticate_with_certificate(self.proxy_list_app_url.token.clone())
-                .await
-                .unwrap();
-            nubank_dao::update(nu).await;
-        }
     }
     pub async fn salvar_url_ghost_flame(&self, ghost_flame_url: String) {
-        let _update: url = DB
+        let _update: Url = DB
             .update(("url", "ghost_flame_url"))
-            .content(url {
+            .content(Url {
                 link: ghost_flame_url,
             })
             .await
             .unwrap();
     }
-
+    pub async fn get_url_ghost_flame(&self) -> core::result::Result<String, Box<dyn Error>> {
+        let ghost_flame: Url = DB.select(("url", "ghost_flame_url")).await?;
+        Ok(ghost_flame.link)
+    }
     pub async fn get_proxy_urls(client: &reqwest::Client) -> Result<Links> {
         let response = client.get(DISCOVERY_URL).send().await?;
         let body = response.text().await?;

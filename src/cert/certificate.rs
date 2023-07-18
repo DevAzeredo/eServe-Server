@@ -198,7 +198,7 @@ impl Certificate {
         builder.name("password");
         builder.pkey(key);
         builder.cert(cert);
-        let p12 = builder.build2("oGarcomCertificate")?;
+        let p12 = builder.build2("NuRust")?;
 
         Ok(p12)
     }
